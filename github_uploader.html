@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GitHub Auto Uploader</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #060B18; color: #fff; font-family: system-ui, sans-serif; padding: 16px; }
+h1 { font-size: 20px; color: #4DABF7; margin-bottom: 4px; }
+p { color: #8899AA; font-size: 13px; margin-bottom: 16px; }
+input { width: 100%; padding: 12px; background: #0D1525; border: 1px solid #1A2030; border-radius: 10px; color: #fff; font-size: 14px; margin-bottom: 12px; }
+button { width: 100%; padding: 16px; background: linear-gradient(135deg, #1A6BB5, #5C3BC7); border: none; border-radius: 12px; color: #fff; font-size: 16px; font-weight: bold; letter-spacing: 2px; cursor: pointer; margin-bottom: 12px; }
+button:disabled { background: #1A2030; color: #4A5568; cursor: not-allowed; }
+#log { background: #0D1525; border-radius: 10px; padding: 12px; font-size: 12px; font-family: monospace; height: 300px; overflow-y: auto; border: 1px solid #1A2030; }
+.ok { color: #20C997; } .err { color: #E74C3C; } .info { color: #4DABF7; }
+#progress { height: 6px; background: #1A2030; border-radius: 3px; margin-bottom: 12px; overflow: hidden; }
+#bar { height: 100%; background: linear-gradient(90deg, #1A6BB5, #5C3BC7); width: 0%; transition: width 0.3s; border-radius: 3px; }
+.warn { background: #1A1408; border: 1px solid #FFD43B; border-radius: 10px; padding: 12px; margin-bottom: 16px; font-size: 12px; color: #FFD43B; }
+</style>
+</head>
+<body>
+<h1>🚀 GitHub Otomatik Yükleyici</h1>
+<p>Tüm proje dosyalarını GitHub'a otomatik yükler</p>
+
+<div class="warn">⚠️ Token'ı sadece burada kullan, başka yerde paylaşma!</div>
+
+<input type="password" id="token" placeholder="GitHub Token: ghp_..." />
+<input type="text" id="repo" value="turanakszk/orchestrator" placeholder="kullanici/repo" />
+<button id="btn" onclick="startUpload()">⬆️ DOSYALARI YÜKLE</button>
+
+<div id="progress"><div id="bar"></div></div>
+<div id="log"><span class="info">Hazır. Token gir ve butona bas.</span></div>
+
+<script>
+const FILES = {
+"settings.gradle.kts": `pluginManagement {
+    repositories {
+        google { content { includeGroupByRegex("com\\\\.android.*"); includeGroupByRegex("com\\\\.google.*"); includeGroupByRegex("androidx.*") } }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "OrchestratorApp"
+include(":app")`,
+
+"build.gradle.kts": `plugins {
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+    id("com.google.devtools.ksp") version "2.0.21-1.0.27" apply false
+    id("com.google.dagger.hilt.android") version "2.52" apply false
+}`,
+
+"gradle.properties": `org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8
+org.gradle.parallel=true
+android.useAndroidX=true
+kotlin.code.style=official
+android.nonTransitiveRClass=true`,
+
+"gradle/wrapper/gradle-wrapper.properties": `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists`,
+
+".github/workflows/build.yml": `name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.9'
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Orkestrator-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30`,
+
+"app/proguard-rules.pro": `-keep class com.yoremden.orchestrator.data.api.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**`,
+
+"app/build.gradle.kts": `plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+    id("com.google.dagger.hilt.android")
+}
+
+android {
+    namespace = "com.yoremden.orchestrator"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "com.yoremden.orchestrator"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.foundation:foundation")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+    implementation("com.google.dagger:hilt-android:2.52")
+    ksp("com.google.dagger:hilt-compiler:2.52")
+    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.core:core-splashscreen:1.0.1")
+}`,
+
+"app/src/main/AndroidManifest.xml": `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application
+        android:name=".OrchestratorApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="AI Orkestratör"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OrchestratorApp"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>`,
+
+"app/src/main/res/values/themes.xml": `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OrchestratorApp" parent="android:Theme.Material.NoTitleBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>`,
+
+"app/src/main/res/values/strings.xml": `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Orkestratör</string>
+</resources>`,
+
+"app/src/main/java/com/yoremden/orchestrator/OrchestratorApp.kt": `package com.yoremden.orchestrator
+import android.app.Application
+import dagger.hilt.android.HiltAndroidApp
+@HiltAndroidApp
+class OrchestratorApp : Application()`,
+
+"app/src/main/java/com/yoremden/orchestrator/MainActivity.kt": `package com.yoremden.orchestrator
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.yoremden.orchestrator.ui.screens.*
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val nav = rememberNavController()
+            NavHost(nav, startDestination = "home",
+                modifier = Modifier.fillMaxSize().background(Color(0xFF060B18))) {
+                composable("home") {
+                    val vm = hiltViewModel<com.yoremden.orchestrator.ui.viewmodel.OrchestratorViewModel>()
+                    HomeScreen(vm, onNavigateToWorkflow = { nav.navigate("workflow") },
+                        onNavigateToSettings = { nav.navigate("settings") })
+                }
+                composable("workflow") {
+                    val vm = hiltViewModel<com.yoremden.orchestrator.ui.viewmodel.OrchestratorViewModel>()
+                    WorkflowScreen(vm, onNavigateToResult = {
+                        nav.navigate("result") { popUpTo("workflow") { inclusive = true } }
+                    })
+                }
+                composable("result") {
+                    val vm = hiltViewModel<com.yoremden.orchestrator.ui.viewmodel.OrchestratorViewModel>()
+                    ResultScreen(vm, onNavigateHome = {
+                        vm.reset(); nav.navigate("home") { popUpTo(0) { inclusive = true } }
+                    }, onNavigateSettings = { nav.navigate("settings") })
+                }
+                composable("settings") {
+                    val vm = hiltViewModel<com.yoremden.orchestrator.ui.viewmodel.OrchestratorViewModel>()
+                    SettingsScreen(vm, onBack = { nav.popBackStack() })
+                }
+            }
+        }
+    }
+}`,
+
+"app/src/main/java/com/yoremden/orchestrator/di/AppModule.kt": `package com.yoremden.orchestrator.di
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
+import com.yoremden.orchestrator.data.api.ApiClient
+import com.yoremden.orchestrator.data.api.OpenRouterService
+import com.yoremden.orchestrator.domain.orchestration.OrchestratorEngine
+import com.yoremden.orchestrator.domain.orchestration.SelfHealingManager
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+private val Context.dataStore by preferencesDataStore(name = "settings")
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    @Provides @Singleton fun provideApi(): OpenRouterService = ApiClient.create()
+    @Provides @Singleton fun provideHealing() = SelfHealingManager()
+    @Provides @Singleton fun provideEngine(api: OpenRouterService, healing: SelfHealingManager) = OrchestratorEngine(api, healing)
+    @Provides @Singleton fun provideDataStore(@ApplicationContext ctx: Context): DataStore<Preferences> = ctx.dataStore
+}`,
+
+"app/src/main/java/com/yoremden/orchestrator/data/api/OpenRouterService.kt": `package com.yoremden.orchestrator.data.api
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.*
+import java.util.concurrent.TimeUnit
+interface OpenRouterService {
+    @POST("chat/completions")
+    suspend fun chatCompletion(
+        @Header("Authorization") bearerToken: String,
+        @Header("HTTP-Referer") referer: String = "https://yoremden.com",
+        @Header("X-Title") title: String = "AI Orchestrator",
+        @Body request: ChatCompletionRequest
+    ): Response<ChatCompletionResponse>
+}
+data class ChatCompletionRequest(val model: String, val messages: List<ChatMessage>, val max_tokens: Int = 4096, val temperature: Double = 0.7)
+data class ChatMessage(val role: String, val content: String)
+data class ChatCompletionResponse(val id: String?, val model: String?, val choices: List<Choice>?, val usage: Usage?, val error: ApiError?)
+data class Choice(val index: Int, val message: ChatMessage?, val finish_reason: String?)
+data class Usage(val prompt_tokens: Int, val completion_tokens: Int, val total_tokens: Int)
+data class ApiError(val code: Int?, val message: String?)
+object ApiClient {
+    private const val BASE_URL = "https://openrouter.ai/api/v1/"
+    fun create(): OpenRouterService {
+        val logging = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
+        val client = OkHttpClient.Builder().addInterceptor(logging)
+            .connectTimeout(30, TimeUnit.SECONDS).readTimeout(180, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS).build()
+        return Retrofit.Builder().baseUrl(BASE_URL).client(client).addConverterFactory(GsonConverterFactory.create()).build().create(OpenRouterService::class.java)
+    }
+}`,
+
+"app/src/main/java/com/yoremden/orchestrator/domain/model/AgentModel.kt": `package com.yoremden.orchestrator.domain.model
+import androidx.compose.ui.graphics.Color
+data class AgentModel(val id: String, val displayName: String, val provider: String, val specialty: AgentSpecialty, val iconEmoji: String, val accentColor: Color, val maxTokens: Int = 4096, val temperature: Double = 0.7, val isEnabled: Boolean = true)
+enum class AgentSpecialty(val label: String, val description: String) {
+    CODE("💻 Kodlama","Algoritma, syntax"), LOGIC("🧠 Mantık","Akıl yürütme, analiz"),
+    CREATIVE("🎨 Yaratıcılık","Yazarlık, fikir"), SECURITY("🔒 Güvenlik","Açık tespiti"),
+    RESEARCH("📚 Araştırma","Bilgi sentezi"), GENERAL("⚡ Genel","Çok amaçlı"),
+    ORCHESTRATOR("👑 Lider","Görev dağıtımı, sentez")
+}
+val DEFAULT_MODELS = listOf(
+    AgentModel("anthropic/claude-sonnet-4-5","Claude 3.5 Sonnet","Anthropic",AgentSpecialty.ORCHESTRATOR,"👑",Color(0xFFE08050),8192,0.3),
+    AgentModel("openai/gpt-4o","GPT-4o","OpenAI",AgentSpecialty.GENERAL,"🤖",Color(0xFF10A37F)),
+    AgentModel("deepseek/deepseek-chat-v3-0324","DeepSeek V3","DeepSeek",AgentSpecialty.CODE,"💻",Color(0xFF4DABF7)),
+    AgentModel("meta-llama/llama-4-maverick","Llama 4 Maverick","Meta",AgentSpecialty.LOGIC,"🦙",Color(0xFF7048E8)),
+    AgentModel("google/gemini-2.0-flash-001","Gemini 2.0 Flash","Google",AgentSpecialty.RESEARCH,"💎",Color(0xFF4285F4)),
+    AgentModel("mistralai/mistral-large-2411","Mistral Large 2","Mistral",AgentSpecialty.GENERAL,"🌪️",Color(0xFFFF6B35)),
+    AgentModel("qwen/qwen-2.5-72b-instruct","Qwen 2.5 72B","Alibaba",AgentSpecialty.CODE,"🔮",Color(0xFF9B59B6)),
+    AgentModel("x-ai/grok-2-1212","Grok 2","xAI",AgentSpecialty.CREATIVE,"⚡",Color(0xFF1DA1F2)),
+    AgentModel("microsoft/phi-4","Phi-4","Microsoft",AgentSpecialty.LOGIC,"🔷",Color(0xFF00B4D8)),
+    AgentModel("cohere/command-r-plus-08-2024","Command R+","Cohere",AgentSpecialty.RESEARCH,"🎯",Color(0xFF39D353)),
+    AgentModel("nvidia/llama-3.1-nemotron-ultra-253b-v1","Nemotron Ultra","NVIDIA",AgentSpecialty.SECURITY,"🛡️",Color(0xFF76B900)),
+    AgentModel("deepseek/deepseek-r1","DeepSeek R1","DeepSeek",AgentSpecialty.LOGIC,"🧩",Color(0xFF20B2AA)),
+    AgentModel("mistralai/codestral-2501","Codestral","Mistral",AgentSpecialty.CODE,"⚙️",Color(0xFFE74C3C)),
+    AgentModel("perplexity/llama-3.1-sonar-huge-128k-online","Sonar Huge","Perplexity",AgentSpecialty.RESEARCH,"🔭",Color(0xFF20C997)),
+    AgentModel("amazon/nova-pro-v1","Nova Pro","Amazon",AgentSpecialty.GENERAL,"🌟",Color(0xFFFF9900)),
+    AgentModel("anthropic/claude-3-haiku","Claude 3 Haiku","Anthropic",AgentSpecialty.SECURITY,"⚡",Color(0xFFF39C12),temperature=0.2),
+    AgentModel("openai/o1-mini","o1-mini","OpenAI",AgentSpecialty.LOGIC,"🎓",Color(0xFF3498DB),temperature=1.0),
+    AgentModel("google/gemini-2.0-flash-thinking-exp:free","Gemini Flash Think","Google",AgentSpecialty.LOGIC,"🔬",Color(0xFF34A853)),
+    AgentModel("01-ai/yi-large","Yi Large","01.AI",AgentSpecialty.GENERAL,"🌏",Color(0xFFE91E63)),
+    AgentModel("databricks/dbrx-instruct","DBRX Instruct","Databricks",AgentSpecialty.CODE,"🧱",Color(0xFFFF5722))
+)`,
+
+"app/src/main/java/com/yoremden/orchestrator/domain/model/OrchestrationState.kt": `package com.yoremden.orchestrator.domain.model
+sealed class OrchestrationPhase {
+    object Idle : OrchestrationPhase()
+    data class Decomposing(val prompt: String) : OrchestrationPhase()
+    data class ParallelProcessing(val tasks: List<AgentTask>) : OrchestrationPhase()
+    data class Debating(val round: Int, val maxRounds: Int, val debates: List<DebateEntry>) : OrchestrationPhase()
+    data class Synthesizing(val responses: List<AgentResponse>) : OrchestrationPhase()
+    data class Complete(val result: SynthesisResult) : OrchestrationPhase()
+    data class Error(val message: String) : OrchestrationPhase()
+    data class SelfHealing(val failedModel: String, val replacementModel: String) : OrchestrationPhase()
+}
+data class AgentTask(val id: String, val model: AgentModel, val prompt: String, val taskType: TaskType, var status: TaskStatus = TaskStatus.PENDING, var startTimeMs: Long = 0L, var endTimeMs: Long = 0L, var retryCount: Int = 0, val maxRetries: Int = 2)
+enum class TaskType(val label: String) { INITIAL_RESPONSE("İlk Yanıt"), CODE_GENERATION("Kod"), LOGIC_CHECK("Mantık"), SECURITY_AUDIT("Güvenlik"), CREATIVE_EXPAND("Yaratıcı"), FACT_CHECK("Doğrulama"), CRITIQUE("Eleştiri"), SYNTHESIS("Sentez") }
+enum class TaskStatus(val label: String, val emoji: String) { PENDING("Bekliyor","⏳"), RUNNING("Çalışıyor","🔄"), THINKING("Düşünüyor","🧠"), CRITICIZING("Eleştiriyor","🔍"), OPTIMIZING("Optimize","⚡"), COMPLETE("Tamam","✅"), FAILED("Hata","❌"), SKIPPED("Atlandı","⏭️"), HEALING("Kurtarılıyor","🩹") }
+data class AgentResponse(val modelId: String, val modelName: String, val content: String, val taskType: TaskType, val durationMs: Long, val tokenCount: Int = 0, val qualityScore: Float = 0f, val timestamp: Long = System.currentTimeMillis())
+data class DebateEntry(val round: Int, val criticModel: String, val targetModel: String, val critique: String, val severity: CritiqueSeverity, val timestamp: Long = System.currentTimeMillis())
+enum class CritiqueSeverity(val label: String) { INFO("Bilgi"), WARNING("Uyarı"), CRITICAL("Kritik") }
+data class SynthesisResult(val id: String = java.util.UUID.randomUUID().toString(), val originalPrompt: String, val synthesizedAnswer: String, val totalDurationMs: Long, val modelCount: Int, val debateRounds: Int, val keyInsights: List<String>, val contributingModels: List<String>, val confidenceScore: Float, val debateLogs: List<DebateEntry>, val allResponses: List<AgentResponse>, val timestamp: Long = System.currentTimeMillis())
+data class LiveModelStatus(val model: AgentModel, val status: TaskStatus, val currentAction: String = "", val progress: Float = 0f)
+data class ApiCallResult(val content: String, val tokenCount: Int)
+data class TaskDecompositionResponse(val tasks: List<TaskDefinition>)
+data class TaskDefinition(val modelId: String, val taskType: String, val customPrompt: String)
+class ApiException(message: String) : Exception(message)`,
+
+"app/src/main/java/com/yoremden/orchestrator/domain/orchestration/SelfHealingManager.kt": `package com.yoremden.orchestrator.domain.orchestration
+import androidx.compose.ui.graphics.Color
+import com.yoremden.orchestrator.domain.model.AgentModel
+import com.yoremden.orchestrator.domain.model.AgentSpecialty
+import javax.inject.Inject
+import javax.inject.Singleton
+@Singleton
+class SelfHealingManager @Inject constructor() {
+    private val errorCounts = mutableMapOf<String, Int>()
+    private val avgResponseTimes = mutableMapOf<String, Long>()
+    private val blacklist = mutableSetOf<String>()
+    private val fallbackMap = mapOf(
+        "deepseek/deepseek-chat-v3-0324" to "qwen/qwen-2.5-72b-instruct",
+        "meta-llama/llama-4-maverick" to "mistralai/mistral-large-2411",
+        "google/gemini-2.0-flash-001" to "anthropic/claude-3-haiku",
+        "openai/gpt-4o" to "anthropic/claude-sonnet-4-5",
+        "mistralai/mistral-large-2411" to "meta-llama/llama-4-maverick"
+    )
+    fun findReplacement(failedModel: AgentModel): AgentModel? {
+        recordError(failedModel.id)
+        val fallbackId = fallbackMap[failedModel.id] ?: return null
+        if (blacklist.contains(fallbackId)) return null
+        return AgentModel(fallbackId, fallbackId.substringAfterLast("/").replace("-"," "), fallbackId.substringBefore("/"), failedModel.specialty, "🔄", Color.Gray)
+    }
+    fun updatePerformance(modelId: String, responseTimeMs: Long, success: Boolean) {
+        if (!success) { recordError(modelId); return }
+        avgResponseTimes[modelId] = ((avgResponseTimes[modelId] ?: responseTimeMs) + responseTimeMs) / 2
+        errorCounts[modelId] = 0
+    }
+    fun isBlacklisted(modelId: String) = blacklist.contains(modelId)
+    fun getPerformanceScore(modelId: String): Float {
+        val errors = errorCounts[modelId] ?: 0
+        val avgTime = avgResponseTimes[modelId] ?: 5000L
+        return (1.0f - (errors * 0.1f).coerceAtMost(0.5f) - when { avgTime < 3000 -> 0f; avgTime < 8000 -> 0.1f; else -> 0.2f }).coerceIn(0f, 1f)
+    }
+    fun reset() { errorCounts.clear(); avgResponseTimes.clear(); blacklist.clear() }
+    private fun recordError(modelId: String) { val c = (errorCounts[modelId] ?: 0) + 1; errorCounts[modelId] = c; if (c >= 5) blacklist.add(modelId) }
+}`,
+
+"app/src/main/java/com/yoremden/orchestrator/domain/orchestration/OrchestratorEngine.kt": `package com.yoremden.orchestrator.domain.orchestration
+import com.google.gson.Gson
+import com.yoremden.orchestrator.data.api.*
+import com.yoremden.orchestrator.domain.model.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class OrchestratorEngine @Inject constructor(private val api: OpenRouterService, private val healing: SelfHealingManager) {
+    private val _phase = MutableStateFlow<OrchestrationPhase>(OrchestrationPhase.Idle)
+    val phase: StateFlow<OrchestrationPhase> = _phase.asStateFlow()
+    private val _liveStatuses = MutableStateFlow<List<LiveModelStatus>>(emptyList())
+    val liveStatuses: StateFlow<List<LiveModelStatus>> = _liveStatuses.asStateFlow()
+    private val _debateFeed = MutableSharedFlow<DebateEntry>(replay = 100)
+    val debateFeed: SharedFlow<DebateEntry> = _debateFeed.asSharedFlow()
+
+    suspend fun orchestrate(userPrompt: String, models: List<AgentModel>, apiKey: String, debateRounds: Int = 2): SynthesisResult = coroutineScope {
+        val start = System.currentTimeMillis()
+        val allDebates = mutableListOf<DebateEntry>()
+        val allResponses = mutableListOf<AgentResponse>()
+        val orchestrator = models.firstOrNull { it.specialty == AgentSpecialty.ORCHESTRATOR } ?: models.first()
+        val workers = models.filter { it.id != orchestrator.id }
+        _phase.value = OrchestrationPhase.Decomposing(userPrompt)
+        val tasks = buildTasks(userPrompt, workers)
+        _phase.value = OrchestrationPhase.ParallelProcessing(tasks)
+        _liveStatuses.value = tasks.map { LiveModelStatus(it.model, TaskStatus.PENDING, "Sıra bekleniyor") }
+        allResponses.addAll(executeParallel(tasks, apiKey))
+        repeat(debateRounds) { round ->
+            _phase.value = OrchestrationPhase.Debating(round + 1, debateRounds, allDebates.toList())
+            val debates = debateRound(round + 1, allResponses.toList(), workers, apiKey)
+            allDebates.addAll(debates); debates.forEach { _debateFeed.emit(it) }
+            val refined = refine(allResponses.toList(), debates, workers, apiKey)
+            allResponses.clear(); allResponses.addAll(refined)
+        }
+        _phase.value = OrchestrationPhase.Synthesizing(allResponses.toList())
+        val finalAnswer = synthesize(userPrompt, allResponses, allDebates, orchestrator, apiKey)
+        val result = SynthesisResult(
+            originalPrompt = userPrompt, synthesizedAnswer = finalAnswer.content,
+            totalDurationMs = System.currentTimeMillis() - start, modelCount = models.size, debateRounds = debateRounds,
+            keyInsights = allDebates.filter { it.severity != CritiqueSeverity.INFO }.take(5).map { "💬 \${it.criticModel}: \${it.critique.take(120)}..." },
+            contributingModels = allResponses.map { it.modelName }.distinct(),
+            confidenceScore = (0.9f - allDebates.count { it.severity == CritiqueSeverity.CRITICAL } * 0.05f).coerceIn(0.5f, 1f),
+            debateLogs = allDebates, allResponses = allResponses)
+        _phase.value = OrchestrationPhase.Complete(result)
+        result
+    }
+
+    private fun buildTasks(prompt: String, workers: List<AgentModel>) = workers.map { model ->
+        val focus = when (model.specialty) {
+            AgentSpecialty.CODE -> "Kod kalitesi ve best practice'lere odaklan."
+            AgentSpecialty.LOGIC -> "Mantıksal tutarlılığa odaklan."
+            AgentSpecialty.SECURITY -> "Güvenlik açıklarına odaklan."
+            AgentSpecialty.CREATIVE -> "Yaratıcı içerik üretimine odaklan."
+            AgentSpecialty.RESEARCH -> "Bilgi doğruluğuna odaklan."
+            else -> "Genel kaliteye odaklan."
+        }
+        AgentTask(id = UUID.randomUUID().toString(), model = model,
+            prompt = "\$focus\n\nGörev:\n\$prompt\n\nTürkçe yanıt ver:",
+            taskType = when (model.specialty) {
+                AgentSpecialty.CODE -> TaskType.CODE_GENERATION; AgentSpecialty.LOGIC -> TaskType.LOGIC_CHECK
+                AgentSpecialty.SECURITY -> TaskType.SECURITY_AUDIT; AgentSpecialty.CREATIVE -> TaskType.CREATIVE_EXPAND
+                AgentSpecialty.RESEARCH -> TaskType.FACT_CHECK; else -> TaskType.INITIAL_RESPONSE
+            })
+    }
+
+    private suspend fun executeParallel(tasks: List<AgentTask>, apiKey: String) = coroutineScope {
+        tasks.map { task -> async(Dispatchers.IO) {
+            updateStatus(task.model, TaskStatus.RUNNING, "Yanıt üretiliyor...")
+            task.startTimeMs = System.currentTimeMillis()
+            var result: AgentResponse? = null; var retries = 0
+            while (result == null && retries <= task.maxRetries) {
+                try {
+                    val r = callApi(task.model, task.prompt, apiKey)
+                    result = AgentResponse(task.model.id, task.model.displayName, r.content, task.taskType, System.currentTimeMillis() - task.startTimeMs, r.tokenCount)
+                    updateStatus(task.model, TaskStatus.COMPLETE, "✓ Tamamlandı")
+                    healing.updatePerformance(task.model.id, result.durationMs, true)
+                } catch (e: Exception) {
+                    retries++
+                    if (retries > task.maxRetries) {
+                        healing.updatePerformance(task.model.id, 0, false)
+                        val rep = healing.findReplacement(task.model)
+                        if (rep != null) {
+                            _phase.value = OrchestrationPhase.SelfHealing(task.model.displayName, rep.displayName)
+                            updateStatus(task.model, TaskStatus.HEALING, "→ \${rep.displayName}")
+                            try {
+                                val fallback = callApi(rep, task.prompt, apiKey)
+                                result = AgentResponse(rep.id, "\${rep.displayName} ↩", fallback.content, task.taskType, System.currentTimeMillis() - task.startTimeMs)
+                                updateStatus(task.model, TaskStatus.COMPLETE, "Yedekle kurtarıldı")
+                            } catch (_: Exception) { updateStatus(task.model, TaskStatus.FAILED, "❌ Başarısız") }
+                        } else { updateStatus(task.model, TaskStatus.FAILED, "❌ Başarısız") }
+                    } else { delay(1500L * retries) }
+                }
+            }
+            result
+        }}.awaitAll().filterNotNull()
+    }
+
+    private suspend fun debateRound(round: Int, responses: List<AgentResponse>, models: List<AgentModel>, apiKey: String) = coroutineScope {
+        responses.mapIndexed { i, target -> async(Dispatchers.IO) {
+            val critic = models[(i + 1) % models.size]
+            updateStatus(critic, TaskStatus.CRITICIZING, "Eleştiriyor: \${target.modelName}")
+            try {
+                val r = callApi(critic, "Sen \${critic.displayName} modelisin. Şu yanıtı eleştir:\n\n\${target.modelName} YANITI:\n\${target.content.take(1500)}\n\nTürkçe: mantık hataları, eksiklikler, öneriler:", apiKey)
+                val sev = when { r.content.lowercase().let { it.contains("hata") || it.contains("kritik") } -> CritiqueSeverity.CRITICAL; r.content.lowercase().let { it.contains("eksik") || it.contains("öneri") } -> CritiqueSeverity.WARNING; else -> CritiqueSeverity.INFO }
+                DebateEntry(round, critic.displayName, target.modelName, r.content, sev)
+            } catch (_: Exception) { null }
+        }}.awaitAll().filterNotNull()
+    }
+
+    private suspend fun refine(responses: List<AgentResponse>, debates: List<DebateEntry>, models: List<AgentModel>, apiKey: String) = coroutineScope {
+        responses.map { resp -> async(Dispatchers.IO) {
+            val critiques = debates.filter { it.targetModel == resp.modelName }
+            if (critiques.isEmpty()) return@async resp
+            val model = models.find { it.displayName == resp.modelName } ?: return@async resp
+            updateStatus(model, TaskStatus.OPTIMIZING, "Optimize ediyor...")
+            try {
+                val r = callApi(model, "Eleştiriler:\n\${critiques.joinToString("\n---\n") { it.critique.take(400) }}\n\nÖnceki yanıtını geliştir:\n\${resp.content.take(1500)}\n\nİyileştirilmiş Türkçe yanıt:", apiKey)
+                resp.copy(content = r.content)
+            } catch (_: Exception) { resp }
+        }}.awaitAll()
+    }
+
+    private suspend fun synthesize(prompt: String, responses: List<AgentResponse>, debates: List<DebateEntry>, orchestrator: AgentModel, apiKey: String): ApiCallResult {
+        val respSummary = responses.take(8).joinToString("\n\n---\n\n") { "**\${it.modelName}:**\n\${it.content.take(1200)}" }
+        val debateSummary = debates.filter { it.severity != CritiqueSeverity.INFO }.take(4).joinToString("\n") { "[\${it.severity.label}] \${it.criticModel}→\${it.targetModel}: \${it.critique.take(200)}" }
+        return callApi(orchestrator, "Sen AI Konsey Liderisi. Tüm tartışmalardan en iyi sonucu çıkar.\n\nKULLANICI: \$prompt\n\nYANITLAR:\n\$respSummary\n\nELEŞTİRİLER:\n\$debateSummary\n\nSentezle, hataları düzelt. Türkçe. Başına '## 🏆 Muhteşem Sentez' koy.", apiKey)
+    }
+
+    private suspend fun callApi(model: AgentModel, prompt: String, apiKey: String): ApiCallResult {
+        val resp = api.chatCompletion("Bearer \$apiKey", request = ChatCompletionRequest(model.id, listOf(ChatMessage("user", prompt)), model.maxTokens, model.temperature))
+        if (!resp.isSuccessful) throw ApiException("\${model.displayName}: HTTP \${resp.code()}")
+        val body = resp.body()
+        if (body?.error != null) throw ApiException("\${model.displayName}: \${body.error.message}")
+        val content = body?.choices?.firstOrNull()?.message?.content ?: throw ApiException("\${model.displayName} boş yanıt")
+        if (content.length < 5) throw ApiException("\${model.displayName} anlamsız yanıt")
+        return ApiCallResult(content, body.usage?.total_tokens ?: 0)
+    }
+
+    private fun updateStatus(model: AgentModel, status: TaskStatus, action: String) {
+        val cur = _liveStatuses.value.toMutableList()
+        val idx = cur.indexOfFirst { it.model.id == model.id }
+        val updated = LiveModelStatus(model, status, action)
+        if (idx >= 0) cur[idx] = updated else cur.add(updated)
+        _liveStatuses.value = cur
+    }
+
+    fun reset() { _phase.value = OrchestrationPhase.Idle; _liveStatuses.value = emptyList(); healing.reset() }
+}`
+};
+
+// Remaining screen files - ViewModel and UI
+const SCREEN_FILES = {
+"app/src/main/java/com/yoremden/orchestrator/ui/viewmodel/OrchestratorViewModel.kt": `package com.yoremden.orchestrator.ui.viewmodel
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.yoremden.orchestrator.domain.model.*
+import com.yoremden.orchestrator.domain.orchestration.OrchestratorEngine
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class OrchestratorViewModel @Inject constructor(private val engine: OrchestratorEngine, private val dataStore: DataStore<Preferences>) : ViewModel() {
+    companion object { val KEY_API = stringPreferencesKey("api_key"); val KEY_ROUNDS = stringPreferencesKey("debate_rounds") }
+    data class UiState(val promptText: String = "", val apiKey: String = "", val selectedModels: List<AgentModel> = DEFAULT_MODELS.take(8), val debateRounds: Int = 2, val isOrchestrating: Boolean = false, val result: SynthesisResult? = null, val errorMessage: String? = null, val phaseLabel: String = "")
+    private val _ui = MutableStateFlow(UiState())
+    val uiState: StateFlow<UiState> = _ui.asStateFlow()
+    val phase = engine.phase; val liveStatuses = engine.liveStatuses; val debateFeed = engine.debateFeed
+    private val _debateLogs = MutableStateFlow<List<DebateEntry>>(emptyList())
+    val debateLogs: StateFlow<List<DebateEntry>> = _debateLogs.asStateFlow()
+    init {
+        viewModelScope.launch { dataStore.data.collect { prefs -> _ui.update { it.copy(apiKey = prefs[KEY_API] ?: "", debateRounds = prefs[KEY_ROUNDS]?.toIntOrNull() ?: 2) } } }
+        viewModelScope.launch { debateFeed.collect { entry -> _debateLogs.update { it + entry } } }
+        viewModelScope.launch { phase.collect { p -> _ui.update { s -> s.copy(isOrchestrating = p !is OrchestrationPhase.Idle && p !is OrchestrationPhase.Complete && p !is OrchestrationPhase.Error, phaseLabel = phaseLabel(p), errorMessage = if (p is OrchestrationPhase.Error) p.message else s.errorMessage, result = if (p is OrchestrationPhase.Complete) p.result else s.result) } } }
+    }
+    fun onPrompt(t: String) = _ui.update { it.copy(promptText = t) }
+    fun onApiKey(k: String) { _ui.update { it.copy(apiKey = k) }; viewModelScope.launch { dataStore.edit { it[KEY_API] = k } } }
+    fun onDebateRounds(n: Int) { _ui.update { it.copy(debateRounds = n) }; viewModelScope.launch { dataStore.edit { it[KEY_ROUNDS] = n.toString() } } }
+    fun toggleModel(model: AgentModel) { if (model.specialty == AgentSpecialty.ORCHESTRATOR) return; val cur = _ui.value.selectedModels.toMutableList(); if (cur.any { it.id == model.id }) cur.removeAll { it.id == model.id } else cur.add(model); _ui.update { it.copy(selectedModels = cur) } }
+    fun startOrchestration() {
+        val s = _ui.value
+        when { s.promptText.isBlank() -> { _ui.update { it.copy(errorMessage = "Lütfen bir prompt girin.") }; return }; s.apiKey.isBlank() -> { _ui.update { it.copy(errorMessage = "OpenRouter API anahtarı gerekli. Ayarlar'a git.") }; return }; s.selectedModels.size < 2 -> { _ui.update { it.copy(errorMessage = "En az 2 model seçilmeli.") }; return } }
+        _debateLogs.value = emptyList(); _ui.update { it.copy(errorMessage = null, result = null) }
+        viewModelScope.launch { try { engine.orchestrate(s.promptText, s.selectedModels, s.apiKey, s.debateRounds) } catch (e: Exception) { _ui.update { it.copy(errorMessage = "Hata: \${e.message}") } } }
+    }
+    fun reset() { engine.reset(); _debateLogs.value = emptyList(); _ui.update { it.copy(result = null, errorMessage = null, isOrchestrating = false) } }
+    fun clearError() = _ui.update { it.copy(errorMessage = null) }
+    private fun phaseLabel(p: OrchestrationPhase) = when (p) { is OrchestrationPhase.Idle -> ""; is OrchestrationPhase.Decomposing -> "🔍 Görevler ayrıştırılıyor..."; is OrchestrationPhase.ParallelProcessing -> "⚡ \${p.tasks.size} model paralelde çalışıyor..."; is OrchestrationPhase.Debating -> "🥊 Tur \${p.round}/\${p.maxRounds}: Çapraz eleştiri..."; is OrchestrationPhase.Synthesizing -> "🔮 Sentez hazırlanıyor..."; is OrchestrationPhase.Complete -> "✅ Tamamlandı!"; is OrchestrationPhase.Error -> "❌ \${p.message}"; is OrchestrationPhase.SelfHealing -> "🩹 \${p.failedModel} → \${p.replacementModel}" }
+}`
+};
+
+const ALL_FILES = { ...FILES, ...SCREEN_FILES };
+
+async function uploadFile(token, repo, path, content) {
+    const url = `https://api.github.com/repos/${repo}/contents/${path}`;
+    // Check if file exists first
+    let sha = null;
+    try {
+        const check = await fetch(url, { headers: { 'Authorization': `token ${token}`, 'Accept': 'application/vnd.github.v3+json' }});
+        if (check.ok) { const data = await check.json(); sha = data.sha; }
+    } catch(e) {}
+    
+    const body = { message: `Add ${path}`, content: btoa(unescape(encodeURIComponent(content))) };
+    if (sha) body.sha = sha;
+    
+    const resp = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json', 'Accept': 'application/vnd.github.v3+json' },
+        body: JSON.stringify(body)
+    });
+    if (!resp.ok) { const err = await resp.json(); throw new Error(err.message); }
+    return true;
+}
+
+function log(msg, cls = '') {
+    const el = document.getElementById('log');
+    el.innerHTML += `<div class="${cls}">${msg}</div>`;
+    el.scrollTop = el.scrollHeight;
+}
+
+async function startUpload() {
+    const token = document.getElementById('token').value.trim();
+    const repo = document.getElementById('repo').value.trim();
+    if (!token || !token.startsWith('ghp_')) { log('❌ Geçerli bir token gir (ghp_ ile başlamalı)', 'err'); return; }
+    if (!repo.includes('/')) { log('❌ Repo formatı: kullanici/repo', 'err'); return; }
+    
+    document.getElementById('btn').disabled = true;
+    document.getElementById('log').innerHTML = '';
+    log(`🚀 ${Object.keys(ALL_FILES).length} dosya yükleniyor: ${repo}`, 'info');
+    
+    const files = Object.entries(ALL_FILES);
+    let done = 0, failed = 0;
+    
+    for (const [path, content] of files) {
+        try {
+            await uploadFile(token, repo, path, content);
+            done++;
+            const pct = Math.round(done / files.length * 100);
+            document.getElementById('bar').style.width = pct + '%';
+            log(`✅ ${path}`, 'ok');
+        } catch(e) {
+            failed++;
+            log(`❌ ${path}: ${e.message}`, 'err');
+        }
+        await new Promise(r => setTimeout(r, 300)); // rate limit
+    }
+    
+    log('', '');
+    if (failed === 0) {
+        log(`🎉 TAMAMLANDI! ${done} dosya yüklendi.`, 'ok');
+        log(`🔗 github.com/${repo}/actions — Actions sekmesini aç, APK'nın derlenmesini bekle (~8 dk)`, 'info');
+    } else {
+        log(`⚠️ ${done} başarılı, ${failed} hatalı. Tekrar dene.`, 'err');
+    }
+    document.getElementById('btn').disabled = false;
+}
+</script>
+</body>
+</html>
